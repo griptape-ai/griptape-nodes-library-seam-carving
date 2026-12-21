@@ -12,7 +12,7 @@ from griptape_nodes.exe_types.param_types.parameter_image import ParameterImage
 from griptape_nodes.retained_mode.griptape_nodes import logger
 from PIL import Image
 
-from seam_carving_nodes_library.utils import load_pil_image
+from seam_carving_nodes_library.utils import image_value_to_url, load_pil_image
 
 
 class BaseSeamCarveNode(SuccessFailureNode, ABC):
@@ -29,14 +29,18 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
     def __init__(self, name: str, metadata: dict[Any, Any] | None = None) -> None:
         super().__init__(name, metadata)
         self._warnings: list[str] = []
+        # Masks whose editor mask view overlays them on the input image. The editor keys that
+        # overlay off `source_image_url` in the mask artifact's meta (as Paint Mask does), so
+        # this node keeps that meta pointed at the current input image. Subclasses add theirs
+        # with _add_editable_mask_parameter.
+        self._editable_mask_parameters: list[Parameter] = []
 
-        self.add_parameter(
-            ParameterImage(
-                name="input_image",
-                tooltip="The image to work on. Transparency is flattened: seam carving outputs opaque images.",
-                ui_options={"clickable_file_browser": True, "expander": True},
-            )
+        self._input_image_parameter = ParameterImage(
+            name="input_image",
+            tooltip="The image to work on. Transparency is flattened: seam carving outputs opaque images.",
+            ui_options={"clickable_file_browser": True, "expander": True},
         )
+        self.add_parameter(self._input_image_parameter)
 
         self._setup_parameters()
 
@@ -72,6 +76,13 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
             result_details_placeholder="Details on the seam carving will be presented here.",
             parameter_group_initially_collapsed=True,
         )
+
+    def after_value_set(self, parameter: Parameter, value: Any) -> None:
+        if parameter is self._input_image_parameter and value is not None:
+            self._refresh_mask_overlays()
+        elif value is not None and any(parameter is mask for mask in self._editable_mask_parameters):
+            self._attach_mask_overlay_meta(parameter, value)
+        return super().after_value_set(parameter, value)
 
     def process(self) -> AsyncResult[None]:
         self._clear_execution_status()
@@ -132,3 +143,56 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
         self._warnings.append(message)
         self._log(f"[warning: {message}]")
         logger.warning(f"{self.__class__.__name__} '{self.name}': {message}")
+
+    def _add_editable_mask_parameter(self, name: str, tooltip: str) -> ParameterImage:
+        """Add a mask parameter whose editor mask view overlays it on the input image."""
+        mask_parameter = ParameterImage(
+            name=name,
+            tooltip=tooltip,
+            edit_mask=True,
+            ui_options={"clickable_file_browser": True, "expander": True, "edit_mask_paint_mask": True},
+        )
+        self.add_parameter(mask_parameter)
+        self._editable_mask_parameters.append(mask_parameter)
+        return mask_parameter
+
+    def _refresh_mask_overlays(self) -> None:
+        """Re-point every mask's overlay meta after the input image changes."""
+        for mask_parameter in self._editable_mask_parameters:
+            mask_value = self.get_parameter_value(mask_parameter.name)
+            if mask_value is not None:
+                self._attach_mask_overlay_meta(mask_parameter, mask_value)
+
+    def _attach_mask_overlay_meta(self, mask_parameter: Parameter, mask_value: Any) -> None:
+        """Set `source_image_url` in the mask artifact's meta so the editor overlays it on the input.
+
+        Idempotent: setting the rebuilt artifact re-enters `after_value_set`, and the meta check
+        stops the recursion once the meta is current. Artifact normalization passes an artifact
+        with meta through unchanged, so the meta survives the set.
+        """
+        input_value = self.get_parameter_value(self._input_image_parameter.name)
+        if input_value is None:
+            return
+        try:
+            source_url = image_value_to_url(input_value)
+        except ValueError:
+            return
+
+        if isinstance(mask_value, dict):
+            mask_url = mask_value.get("value")
+            existing_meta = mask_value.get("meta") or mask_value.get("metadata") or {}
+        elif isinstance(mask_value, str):
+            mask_url = mask_value
+            existing_meta = {}
+        else:
+            mask_url = getattr(mask_value, "value", None)
+            existing_meta = getattr(mask_value, "meta", None) or {}
+        if not isinstance(mask_url, str) or not mask_url:
+            return
+        if not isinstance(existing_meta, dict):
+            existing_meta = {}
+        if existing_meta.get("source_image_url") == source_url:
+            return
+
+        overlay_artifact = ImageUrlArtifact(mask_url, meta={**existing_meta, "source_image_url": source_url})
+        self.set_parameter_value(mask_parameter.name, overlay_artifact)

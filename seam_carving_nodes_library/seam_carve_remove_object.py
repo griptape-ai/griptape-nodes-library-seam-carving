@@ -4,7 +4,6 @@ from typing import ClassVar
 
 import numpy as np
 from griptape_nodes.exe_types.param_types.parameter_bool import ParameterBool
-from griptape_nodes.exe_types.param_types.parameter_image import ParameterImage
 from PIL import Image
 
 from seam_carving_nodes_library.base_seam_carve_node import BaseSeamCarveNode
@@ -22,22 +21,20 @@ class SeamCarveRemoveObject(BaseSeamCarveNode):
     DEFAULT_OUTPUT_FILENAME: ClassVar[str] = "remove_object.png"
 
     def _setup_parameters(self) -> None:
-        self.add_parameter(
-            ParameterImage(
-                name="object_mask",
-                tooltip=(
-                    "Mask of the object to remove. White (or bright) areas are removed. A mask at a "
-                    "different size is stretched to fit the image."
-                ),
-                ui_options={"clickable_file_browser": True, "expander": True},
-            )
+        self._add_editable_mask_parameter(
+            name="object_mask",
+            tooltip=(
+                "Mask of the object to remove. White (or bright) areas are removed. Open the mask "
+                "view to see or paint it over the input image. A mask at a different size is "
+                "stretched to fit."
+            ),
         )
-        self.add_parameter(
-            ParameterImage(
-                name="protect_mask",
-                tooltip=("Optional mask of areas the carve must leave intact. White (or bright) areas are protected."),
-                ui_options={"clickable_file_browser": True, "expander": True},
-            )
+        self._add_editable_mask_parameter(
+            name="protect_mask",
+            tooltip=(
+                "Optional mask of areas the carve must leave intact. White (or bright) areas are "
+                "protected. Open the mask view to see or paint it over the input image."
+            ),
         )
         self.add_parameter(
             ParameterBool(
@@ -89,5 +86,8 @@ class SeamCarveRemoveObject(BaseSeamCarveNode):
         if mask_value is None:
             return None
         mask = load_mask_as_bool(mask_value, size)
+        if not mask.any():
+            self._log("[protect mask has no bright areas; ignoring it]")
+            return None
         self._log(f"[protecting {int(mask.sum())} masked pixels]")
         return mask
