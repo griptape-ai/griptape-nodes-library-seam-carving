@@ -1,5 +1,7 @@
 """Seam Carve Remove Object: erase a masked object by carving seams through it."""
 
+from typing import ClassVar
+
 import numpy as np
 from griptape_nodes.exe_types.param_types.parameter_bool import ParameterBool
 from griptape_nodes.exe_types.param_types.parameter_image import ParameterImage
@@ -16,6 +18,8 @@ class SeamCarveRemoveObject(BaseSeamCarveNode):
     The background closes over the removed area. A classic deterministic algorithm — no AI
     model, no generative fill, runs locally. Works best when the surroundings are not too busy.
     """
+
+    DEFAULT_OUTPUT_FILENAME: ClassVar[str] = "remove_object.png"
 
     def _setup_parameters(self) -> None:
         self.add_parameter(

@@ -21,9 +21,15 @@ Change an image's size or aspect ratio without the usual trade-offs of plain res
 | `fit` adds letterbox padding | the image fills the frame |
 
 - **Resize Mode**: an exact `Target Width` x `Target Height`, or an `Aspect Ratio` (`16:9` or `1.77`).
+- **Grow Mode**: used only when the image grows. `stretch background` (default) duplicates
+  low-detail pixel paths, so nothing is lost and protected areas stay solid. `trim edges` removes
+  pixel paths from the other side instead — a content-aware crop — then scales up.
 - **Energy**: how the algorithm scores which pixels to remove. `forward` usually gives cleaner
   edges; `backward` is slightly faster.
-- **Protect Mask** (optional): paint white over areas the carve must leave intact.
+- **Protect Mask** (optional): paint white over areas the carve must leave intact. When shrinking,
+  a mask can be impossible to honor fully — removing N seams takes N pixels from every row (or
+  column), so a row that is almost entirely protected will still be carved. The node warns in its
+  result details when that happens.
 
 The node combines uniform scaling with carving automatically, so seams only ever absorb the
 aspect-ratio difference, computed at the smaller of the source and target sizes. Resizing without

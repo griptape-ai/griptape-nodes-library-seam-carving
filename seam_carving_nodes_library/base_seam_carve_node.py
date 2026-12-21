@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from io import BytesIO
-from typing import Any
+from typing import Any, ClassVar
 
 from griptape.artifacts import ImageUrlArtifact
 from griptape_nodes.exe_types.core_types import Parameter, ParameterGroup, ParameterMode
@@ -20,11 +20,15 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
 
     Subclasses add their parameters in `_setup_parameters` and do the work in `_carve_image`,
     returning the finished PIL image. Everything else — input loading, saving through the
-    project's output situation, logs, and success/failure status — lives here.
+    project's output situation, logs, and success/failure status — lives here. A warning added
+    with `_warn` shows in the result details, so it reaches users who never open the Logs group.
     """
+
+    DEFAULT_OUTPUT_FILENAME: ClassVar[str] = "output.png"
 
     def __init__(self, name: str, metadata: dict[Any, Any] | None = None) -> None:
         super().__init__(name, metadata)
+        self._warnings: list[str] = []
 
         self.add_parameter(
             ParameterImage(
@@ -48,7 +52,7 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
         self._output_file = ProjectFileParameter(
             node=self,
             name="output_file",
-            default_filename="output.png",
+            default_filename=self.DEFAULT_OUTPUT_FILENAME,
         )
         self._output_file.add_parameter()
 
@@ -96,6 +100,7 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
         """Do the carve and return the finished image."""
 
     def _run_carve(self, input_image: Any) -> None:
+        self._warnings = []
         pil_image = load_pil_image(input_image)
         self._log(f"[loaded {pil_image.width}x{pil_image.height}]")
         if pil_image.mode != "RGB":
@@ -108,6 +113,8 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
         self.parameter_output_values["output"] = self._save_image(result_image)
 
         summary = f"{pil_image.width}x{pil_image.height} -> {result_image.width}x{result_image.height}"
+        if self._warnings:
+            summary += "\nWARNING: " + "\nWARNING: ".join(self._warnings)
         logger.info(f"{self.__class__.__name__} '{self.name}': {summary}")
         self._set_status_results(was_successful=True, result_details=f"SUCCESS: {summary}")
 
@@ -120,3 +127,8 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
 
     def _log(self, line: str) -> None:
         self.append_value_to_parameter("logs", line + "\n")
+
+    def _warn(self, message: str) -> None:
+        self._warnings.append(message)
+        self._log(f"[warning: {message}]")
+        logger.warning(f"{self.__class__.__name__} '{self.name}': {message}")

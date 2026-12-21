@@ -1,7 +1,7 @@
 """Seam Carve Resize: change an image's size or aspect ratio without distorting, cropping, or padding."""
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from griptape_nodes.exe_types.core_types import Parameter
@@ -13,7 +13,7 @@ from griptape_nodes.traits.slider import Slider
 from PIL import Image
 
 from seam_carving_nodes_library.base_seam_carve_node import BaseSeamCarveNode
-from seam_carving_nodes_library.carve_plan import Size, plan_carve
+from seam_carving_nodes_library.carve_plan import GrowMode, Size, plan_carve
 from seam_carving_nodes_library.utils import load_mask_as_bool
 
 
@@ -61,6 +61,8 @@ class SeamCarveResize(BaseSeamCarveNode):
     Subjects keep their proportions while the background absorbs the size change. A classic
     deterministic algorithm (Avidan & Shamir 2007) — no AI model, runs locally.
     """
+
+    DEFAULT_OUTPUT_FILENAME: ClassVar[str] = "resize.png"
 
     def after_value_set(self, parameter: Parameter, value: Any) -> None:  # noqa: ARG002
         if parameter.name == "resize_mode":
@@ -126,6 +128,18 @@ class SeamCarveResize(BaseSeamCarveNode):
             )
         )
 
+        grow_mode_param = ParameterString(
+            name="grow_mode",
+            default_value=GrowMode.STRETCH,
+            tooltip=(
+                "Used only when the image grows. 'stretch background': duplicate low-detail pixel "
+                "paths, so nothing is lost and protected areas stay solid. 'trim edges': remove "
+                "pixel paths from the other side instead (a content-aware crop), then scale up."
+            ),
+        )
+        grow_mode_param.add_trait(Options(choices=list(GrowMode)))
+        self.add_parameter(grow_mode_param)
+
         energy_param = ParameterString(
             name="energy",
             default_value="forward",
@@ -153,7 +167,8 @@ class SeamCarveResize(BaseSeamCarveNode):
     def _carve_image(self, pil_image: Image.Image) -> Image.Image:
         source = Size(width=pil_image.width, height=pil_image.height)
         target = self._resolve_target_size(source)
-        plan = plan_carve(source, target)
+        grow_mode = self.get_parameter_value("grow_mode")
+        plan = plan_carve(source, target, grow_mode=grow_mode)
         energy = self.get_parameter_value("energy")
 
         if plan.scale_before is not None:
@@ -161,8 +176,11 @@ class SeamCarveResize(BaseSeamCarveNode):
             pil_image = pil_image.resize(plan.scale_before, Image.Resampling.LANCZOS)
 
         if plan.carve_to is not None:
+            inserting = plan.carve_to.width > pil_image.width or plan.carve_to.height > pil_image.height
+            verb = "inserting" if inserting else "removing"
             self._log(
-                f"[carving {plan.seam_count} seams to {plan.carve_to.width}x{plan.carve_to.height}, {energy} energy]"
+                f"[{verb} {plan.seam_count} seams to reach {plan.carve_to.width}x{plan.carve_to.height}, "
+                f"{energy} energy]"
             )
             pil_image = self._carve(pil_image, plan.carve_to, energy)
         else:
@@ -179,7 +197,10 @@ class SeamCarveResize(BaseSeamCarveNode):
         # for several seconds; loading it at module import would stall the first node drop.
         import seam_carving
 
-        keep_mask = self._load_protect_mask(pil_image)
+        source = Size(width=pil_image.width, height=pil_image.height)
+        keep_mask = self._load_protect_mask(source)
+        if keep_mask is not None:
+            self._check_protect_mask_fits(keep_mask, source, carve_to)
         carved = seam_carving.resize(
             np.asarray(pil_image),
             (carve_to.width, carve_to.height),
@@ -189,13 +210,40 @@ class SeamCarveResize(BaseSeamCarveNode):
         )
         return Image.fromarray(carved)
 
-    def _load_protect_mask(self, pil_image: Image.Image) -> np.ndarray | None:
+    def _load_protect_mask(self, size: Size) -> np.ndarray | None:
         mask_value = self.get_parameter_value("protect_mask")
         if mask_value is None:
             return None
-        mask = load_mask_as_bool(mask_value, Size(width=pil_image.width, height=pil_image.height))
+        mask = load_mask_as_bool(mask_value, size)
         self._log(f"[protecting {int(mask.sum())} masked pixels]")
         return mask
+
+    def _check_protect_mask_fits(self, keep_mask: np.ndarray, source: Size, carve_to: Size) -> None:
+        """Warn when removal cannot avoid the protected area.
+
+        Removing k vertical seams takes k pixels from every row, so a row needs at least k
+        unprotected pixels; same for columns when removing horizontal seams. When the mask leaves
+        too few, the carve is forced through the protected area and the result looks ignored —
+        say so instead of leaving the user guessing.
+        """
+        seams_from_width = max(0, source.width - carve_to.width)
+        if seams_from_width > 0:
+            fewest_free_in_a_row = int((~keep_mask).sum(axis=1).min())
+            if fewest_free_in_a_row < seams_from_width:
+                self._warn(
+                    f"The protect mask leaves only {fewest_free_in_a_row} unprotected pixels in its "
+                    f"tightest row, but {seams_from_width} must be removed from every row. Part of "
+                    f"the protected area will be carved. Shrink the mask or the size change."
+                )
+        seams_from_height = max(0, source.height - carve_to.height)
+        if seams_from_height > 0:
+            fewest_free_in_a_column = int((~keep_mask).sum(axis=0).min())
+            if fewest_free_in_a_column < seams_from_height:
+                self._warn(
+                    f"The protect mask leaves only {fewest_free_in_a_column} unprotected pixels in its "
+                    f"tightest column, but {seams_from_height} must be removed from every column. Part "
+                    f"of the protected area will be carved. Shrink the mask or the size change."
+                )
 
     def _resolve_target_size(self, source: Size) -> Size:
         resize_mode = self.get_parameter_value("resize_mode")
