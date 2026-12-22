@@ -45,8 +45,9 @@ a mask parameter and use the mask button to open the mask view, where you paint 
 <!-- Screenshot: "Squeeze the Shelf, Protect the Shoes" node — shelf shrinks, shoes keep shape. -->
 ![Shrinking a crowded shelf while every protected shoe keeps its shape](readme_images/protect_shoes.png)
 
-Every screenshot above is one workflow: open **Seam Carving README Showcase** from the local
-workflows list and run it.
+Every screenshot above is reproducible: the images are the classic seam carving demo set (see
+Credits), and each shot is one node with its inputs set — drop an image into `Seam Carve Resize`
+or `Seam Carve Remove Object` and run.
 
 ## Nodes
 
