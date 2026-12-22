@@ -23,8 +23,8 @@ class Size(NamedTuple):
 
 
 class GrowMode(StrEnum):
-    STRETCH = "stretch background"
-    TRIM = "trim edges"
+    STRETCH = "stretch background - keeps everything"
+    TRIM = "trim edges - content-aware crop"
 
 
 class CarvePlan(NamedTuple):

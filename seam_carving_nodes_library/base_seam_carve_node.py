@@ -37,7 +37,7 @@ class BaseSeamCarveNode(SuccessFailureNode, ABC):
 
         self._input_image_parameter = ParameterImage(
             name="input_image",
-            tooltip="The image to work on. Transparency is flattened: seam carving outputs opaque images.",
+            tooltip="The image to work on.\n\n**Note:** transparency is flattened — seam carving outputs opaque images.",
             ui_options={"clickable_file_browser": True, "expander": True},
         )
         self.add_parameter(self._input_image_parameter)
