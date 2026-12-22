@@ -1,0 +1,74 @@
+{
+  "name": "Griptape Nodes Seam Carving Library",
+  "library_schema_version": "0.10.0",
+  "metadata": {
+    "author": "Griptape, Inc",
+    "description": "Resize images and remove objects with seam carving - a classic, deterministic algorithm that keeps subjects intact while the background absorbs the change. No AI model; runs locally.",
+    "library_version": "0.1.0",
+    "engine_version": "0.116.0",
+    "tags": [
+      "seam carving",
+      "image",
+      "resize",
+      "retargeting"
+    ],
+    "dependencies": {
+      "pip_dependencies": [
+        "seam-carving>=1.1.0",
+        "numpy>=1.26.0",
+        "pillow>=11.2.1"
+      ]
+    }
+  },
+  "categories": [
+    {
+      "image": {
+        "color": "border-purple-500",
+        "title": "Image",
+        "description": "Image related nodes",
+        "icon": "Image",
+        "group": "create"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "class_name": "SeamCarveResize",
+      "file_path": "seam_carving_nodes_library/seam_carve_resize.py",
+      "metadata": {
+        "category": "image",
+        "description": "Change an image's size or aspect ratio by removing low-detail pixel paths, so subjects keep their shape instead of being distorted, cropped, or padded. Deterministic and local - no AI model.",
+        "display_name": "Seam Carve Resize",
+        "icon": "scissors",
+        "group": "edit",
+        "tags": [
+          "image",
+          "resize",
+          "rescale",
+          "aspect ratio",
+          "retarget",
+          "seam carving"
+        ]
+      }
+    },
+    {
+      "class_name": "SeamCarveRemoveObject",
+      "file_path": "seam_carving_nodes_library/seam_carve_remove_object.py",
+      "metadata": {
+        "category": "image",
+        "description": "Erase a masked object by carving seams through it; the background closes over the gap. Deterministic and local - no AI model, no generative fill.",
+        "display_name": "Seam Carve Remove Object",
+        "icon": "eraser",
+        "group": "edit",
+        "tags": [
+          "image",
+          "remove",
+          "erase",
+          "object removal",
+          "mask",
+          "seam carving"
+        ]
+      }
+    }
+  ]
+}
